@@ -59,12 +59,13 @@ final class AuthenticationService
         }
 
         $maxAttempts = (int) Config::get('app.security.login_max_attempts', 5);
+        $ipMax       = (int) Config::get('app.security.login_ip_max_attempts', 20);
         $window      = (int) Config::get('app.security.login_window_seconds', 900);
         $lockout     = (int) Config::get('app.security.login_lockout_seconds', 900);
         $identifier  = mb_strtolower($login);
 
-        if (RateLimiter::isLockedOut($identifier, $ip, $maxAttempts, $window, $lockout)) {
-            $retry = RateLimiter::retryAfter($identifier, $ip, $window, $lockout);
+        if (RateLimiter::isLockedOut($identifier, $ip, $maxAttempts, $window, $lockout, 'login', $ipMax)) {
+            $retry = RateLimiter::lockoutSecondsLeft($identifier, $ip, $maxAttempts, $window, $lockout, 'login', $ipMax);
 
             Logger::warning('Login diblokir sementara (throttling)', ['identifier' => $identifier, 'ip' => $ip]);
 

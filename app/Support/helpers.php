@@ -66,6 +66,47 @@ function http_header(string $header, bool $replace = true, int $status = 0): voi
 }
 
 /**
+ * Header keamanan yang dikirim pada setiap respons HTML.
+ *
+ * CSP dibuat ketat: tidak ada skrip inline (bootstrap data dikirim sebagai
+ * <script type="application/json">) sehingga script-src cukup 'self'.
+ * Atribut style inline masih dipakai pada beberapa komponen tampilan,
+ * karena itu style-src mengizinkan 'unsafe-inline' (tanpa skrip).
+ *
+ * @return array<string,string>
+ */
+function security_headers(): array
+{
+    return [
+        'X-Content-Type-Options'  => 'nosniff',
+        'X-Frame-Options'         => 'SAMEORIGIN',
+        'Referrer-Policy'         => 'strict-origin-when-cross-origin',
+        'Permissions-Policy'      => 'geolocation=(), microphone=(), camera=()',
+        'Cross-Origin-Opener-Policy' => 'same-origin',
+        'Content-Security-Policy' => "default-src 'self'; "
+            . "base-uri 'none'; "
+            . "object-src 'none'; "
+            . "frame-ancestors 'self'; "
+            . "form-action 'self'; "
+            . "img-src 'self' data:; "
+            . "font-src 'self'; "
+            . "style-src 'self' 'unsafe-inline'; "
+            . "script-src 'self'; "
+            . "connect-src 'self'",
+    ];
+}
+
+/**
+ * Mengirim seluruh header keamanan (idempoten).
+ */
+function send_security_headers(): void
+{
+    foreach (security_headers() as $name => $value) {
+        http_header($name . ': ' . $value);
+    }
+}
+
+/**
  * Membangun URL internal aplikasi.
  */
 function url(string $path = '/'): string

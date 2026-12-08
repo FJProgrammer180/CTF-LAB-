@@ -7,7 +7,18 @@
 (function () {
     'use strict';
 
-    const CL = window.CYBERLAB || {};
+    function readBootstrap() {
+        const node = document.getElementById('cyberlab-data');
+        if (!node) return {};
+
+        try {
+            return JSON.parse(node.textContent || '{}') || {};
+        } catch (error) {
+            return {};
+        }
+    }
+
+    const CL = window.CYBERLAB || readBootstrap();
     const output = document.getElementById('terminal-output');
     const form = document.getElementById('terminal-form');
     const input = document.getElementById('terminal-input');

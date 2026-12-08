@@ -56,9 +56,10 @@ CyberLab (dark theme, aksen neon, grid, glider tab).
 │   ├── schema.sql                     # SUMBER KEBENARAN skema (CREATE DATABASE + 10 tabel)
 │   └── migrations/001_initial_schema.sql
 ├── public/                            # document root (hanya ini yang boleh diakses web)
-│   ├── index.php login.php register.php logout.php profile.php
+│   ├── index.php login.php register.php logout.php profile.php 404.php
 │   ├── admin/index.php
 │   ├── api/{submit-flag,hint,import-local,state}.php
+│   ├── .htaccess robots.txt           # pengamanan Apache + noindex
 │   └── assets/{css,js}/
 ├── storage/{logs,sessions,cache}/      # runtime (di luar document root)
 ├── tests/                             # test suite tanpa framework (bisa dijalankan tanpa Composer)
@@ -354,7 +355,7 @@ CREATE DATABASE IF NOT EXISTS cyberlab_test CHARACTER SET utf8mb4 COLLATE utf8mb
 GRANT ALL PRIVILEGES ON cyberlab_test.* TO 'cyberlab'@'localhost';
 ```
 
-Cakupan test (68 test, 416 assertion):
+Cakupan test (82 test, 503 assertion):
 
 | Grup | Isi |
 | --- | --- |
@@ -365,6 +366,8 @@ Cakupan test (68 test, 416 assertion):
 | `05_profile` | update profil & preferensi, validasi display name/avatar/tema, isolasi antar pengguna, ganti password (password lama salah, sukses + sesi berakhir, kebijakan password), tidak ada hash pada data dashboard |
 | `06_admin_security` | admin menonaktifkan akun lain, tidak bisa menonaktifkan diri sendiri, admin aktif terakhir tidak dapat diturunkan, role tidak valid, pencarian admin aman SQLi, isolasi data dashboard, impor `localStorage` (validasi ID, anti klaim ganda, total klien diabaikan), pesan error koneksi database tanpa kredensial, rollback transaksi, escape HTML/JSON, `ON DELETE CASCADE` |
 | `07_bootstrap_tools` | pembuatan admin (lengkap + audit log), penolakan inisialisasi ulang, kebijakan password pada `--force`, promote, penjagaan CLI, sinkronisasi migrasi dengan `schema.sql` |
+| `08_hardening` | header keamanan (nosniff, frame options, CSP tanpa `unsafe-inline` untuk skrip), halaman error 403/404/500, aturan `.htaccess`, bootstrap JSON island (bukan skrip inline), `robots.txt`, aset tanpa sumber daya eksternal |
+| `09_levels_achievements` | kurva level `100*(L-1)^2` + batas level 30, achievement bertingkat (triage, crypto_initiate, level_five) tanpa duplikasi, agregasi dashboard per kategori, penolakan data poin/XP/status dari klien |
 
 ---
 
@@ -388,8 +391,22 @@ Cakupan test (68 test, 416 assertion):
 - **Integritas hadiah**: poin/XP/status/user id dari klien diabaikan. Server memverifikasi
   flag terhadap hash dataset, mengunci baris progres (`SELECT ... FOR UPDATE`), mencatat
   submission secara idempoten, dan menulis semua perubahan dalam satu transaksi.
-- **Throttling**: tabel `login_attempts` (bukan cookie) membatasi percobaan login per
-  identifier + IP; sisa waktu dihitung di sisi database agar tidak terpengaruh zona waktu.
+- **Throttling**: tabel `login_attempts` (bukan cookie) membatasi percobaan login dengan
+  dua penghitung terpisah — per akun (5 gagal / 15 menit) dan per alamat IP (20 gagal /
+  15 menit) — sehingga penyerang tidak bisa menghindar hanya dengan berganti IP, tanpa
+  memblokir pengguna sah yang berbagi NAT. Sisa waktu dihitung di sisi database agar
+  tidak terpengaruh perbedaan zona waktu PHP vs MySQL.
+- **Header keamanan**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`,
+  `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, dan CSP ketat
+  (`default-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'self'`).
+  Karena CSP melarang skrip inline, data sesi untuk UI dikirim sebagai
+  `<script type="application/json" id="cyberlab-data">` dan dibaca oleh `app.js`.
+- **Halaman error**: 403 (bukan redirect) untuk pengguna terautentikasi tanpa izin,
+  404 untuk alamat tidak dikenal (`public/404.php` + `ErrorDocument`), dan 500 yang
+  menyembunyikan detail teknis.
+- **Berkas publik**: `public/.htaccess` mematikan directory listing, memblokir berkas
+  tersembunyi (`.env`, `.git`) serta berkas `.sql/.log/.md`, dan hanya mengizinkan
+  metode GET/POST/HEAD.
 - **Tidak ada backdoor**: tidak ada master password, tidak ada akun admin default, tidak ada
   route tersembunyi. Administrator dibuat hanya lewat `bin/create-admin.php` (khusus CLI).
 
@@ -459,16 +476,24 @@ PHP 8.3 via runtime WebAssembly, koneksi PDO TCP nyata ke server database):
 | --- | --- |
 | `database/schema.sql` diimpor ke database kosong | ✅ 10 tabel dibuat |
 | `database/migrations/001_initial_schema.sql` diimpor ke database lain | ✅ 10 tabel, tanpa `CREATE DATABASE`/`USE` |
-| `php tests/run.php` (terhadap MariaDB nyata) | ✅ **68 test lulus, 0 gagal, 416 assertion** |
+| `php tests/run.php` (terhadap MariaDB nyata) | ✅ **82 test lulus, 0 gagal, 503 assertion** |
 | Registrasi lewat HTTP | ✅ 302 → `/login.php`, baris `users`/`user_profiles`/`user_progress`/`user_settings` terisi |
+| Registrasi tidak valid lewat HTTP | ✅ pesan error tampil, username/email dipertahankan, password tidak pernah dipantulkan |
+| Login salah lewat HTTP | ✅ pesan generik + username dipertahankan, tanpa bocoran akun |
 | Login lewat HTTP | ✅ 302 → `/`, `last_login_at` terisi, cookie sesi baru (session id berubah) |
 | Atribut cookie sesi (header nyata) | ✅ `cyberlab_session=...; path=/; HttpOnly; SameSite=Lax` |
+| Header keamanan (header nyata) | ✅ `content-security-policy` (script-src 'self'), `x-content-type-options: nosniff`, `x-frame-options`, `referrer-policy`, `permissions-policy` |
 | Submit flag benar / duplikat / salah / hint | ✅ `solved` (+100 poin, +120 XP, level 2, `first_blood`), `already_solved`, `incorrect`, hint tercatat |
+| Impor `localStorage` / klaim ulang / total klien | ✅ `imported` (+90 poin, +100 XP), ID palsu dilewati, klaim kedua `already_imported`, total 999999 diabaikan |
 | CSRF token salah / tanpa login pada API | ✅ HTTP 419 / HTTP 401 |
-| Akses `/admin/index.php` sebagai user biasa | ✅ 302 → `/` |
-| Akses panel admin sebagai admin (dibuat lewat service `bin/create-admin.php`) | ✅ HTTP 200, daftar pengguna tampil |
+| Akses `/admin/index.php` sebagai user biasa | ✅ HTTP 403 + halaman "Akses ditolak" |
+| Panel admin: daftar pengguna, pencarian, aktif/nonaktif | ✅ HTTP 200; `is_active` berubah di database; user nonaktif tidak bisa login |
+| Logout | ✅ GET tidak mengakhiri sesi; POST menghapus sesi; cookie lama → API 401 |
+| Ganti password | ✅ password lama salah ditolak; sukses → sesi berakhir; password baru berlaku, password lama gagal |
 | Update profil (nama, bio, avatar, tema, bahasa, reduced motion) | ✅ tersimpan di `user_profiles` + `user_settings` |
-| Lint sintaks seluruh berkas PHP (75 berkas) | ✅ 0 error |
+| Halaman 404 / `robots.txt` | ✅ HTTP 404 + halaman aplikasi; `Disallow: /` |
+| Lint sintaks seluruh berkas PHP (81 berkas) | ✅ 0 error |
+| Sintaks JavaScript (`node --check`) | ✅ `app.js` dan `terminal.js` valid |
 
 **Yang tidak dapat dijalankan di sandbox ini** (dan karena itu tidak diklaim):
 

@@ -63,11 +63,11 @@ return [
 
         test_request('GET', '/admin/index.php', ['HTTP_ACCEPT' => 'text/html']);
 
-        // User biasa: ditolak.
+        // User biasa: ditolak dengan 403 Forbidden (bukan redirect).
         $denied = T::assertThrows(HttpException::class, static function (): void {
             Guard::requireAdmin();
         });
-        T::assertSame(302, $denied->status);
+        T::assertSame(403, $denied->status);
 
         // Role dinaikkan langsung di database (meniru aksi admin lain).
         test_make_admin((int) $user['id']);
@@ -84,7 +84,7 @@ return [
         $again = T::assertThrows(HttpException::class, static function (): void {
             Guard::requireAdmin();
         });
-        T::assertSame(302, $again->status);
+        T::assertSame(403, $again->status);
     },
 
     'akun yang dinonaktifkan langsung kehilangan akses' => function (): void {

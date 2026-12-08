@@ -100,7 +100,7 @@ $navItems = [
 <div class="toasts" id="toasts" aria-live="polite" aria-atomic="true"></div>
 
 <?php if (isset($bootstrap)): ?>
-    <script>window.CYBERLAB = <?= e_json($bootstrap) ?>;</script>
+    <script type="application/json" id="cyberlab-data"><?= e_json($bootstrap) ?></script>
 <?php endif; ?>
 <script src="<?= e(asset('/assets/js/app.js')) ?>" defer></script>
 <?php if (!empty($includeTerminal)): ?>

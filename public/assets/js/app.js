@@ -9,7 +9,23 @@
 (function () {
     'use strict';
 
-    const CL = window.CYBERLAB || {};
+    /**
+     * Data sesi dikirim server sebagai <script type="application/json">,
+     * bukan skrip inline, agar Content-Security-Policy dapat melarang
+     * eksekusi skrip inline sepenuhnya.
+     */
+    function readBootstrap() {
+        const node = document.getElementById('cyberlab-data');
+        if (!node) return {};
+
+        try {
+            return JSON.parse(node.textContent || '{}') || {};
+        } catch (error) {
+            return {};
+        }
+    }
+
+    const CL = window.CYBERLAB || readBootstrap();
     const state = {
         stats: CL.stats || { total_xp: 0, total_points: 0, current_level: 1, challenges_solved: 0 },
         submissions: CL.submissions || {},

@@ -63,7 +63,12 @@ final class RegistrationService
         $maxAttempts = (int) Config::get('app.security.register_max_attempts', 8);
         $window      = (int) Config::get('app.security.register_window_seconds', 3600);
 
-        if (RateLimiter::failures('register:' . mb_strtolower($username), $ip, $window, 'register') >= $maxAttempts) {
+        $ipMax = (int) Config::get('app.security.register_ip_max_attempts', 20);
+
+        if (
+            RateLimiter::failures('register:' . mb_strtolower($username), $window, 'register') >= $maxAttempts
+            || RateLimiter::failuresForIp($ip, $window, 'register') >= $ipMax
+        ) {
             return [
                 'ok'      => false,
                 'errors'  => [],

@@ -26,6 +26,8 @@ return [
         'login_max_attempts'      => Env::int('LOGIN_MAX_ATTEMPTS', 5),
         'login_window_seconds'    => Env::int('LOGIN_WINDOW_SECONDS', 900),
         'login_lockout_seconds'   => Env::int('LOGIN_LOCKOUT_SECONDS', 900),
+        'login_ip_max_attempts'   => Env::int('LOGIN_IP_MAX_ATTEMPTS', 20),
+        'register_ip_max_attempts' => Env::int('REGISTER_IP_MAX_ATTEMPTS', 20),
         'register_max_attempts'   => Env::int('REGISTER_MAX_ATTEMPTS', 8),
         'register_window_seconds' => Env::int('REGISTER_WINDOW_SECONDS', 3600),
     ],

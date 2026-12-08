@@ -20,7 +20,8 @@ try {
     $dashboard = (new DashboardService())->build((int) $user['id']);
 } catch (Throwable $e) {
     \CyberLab\Support\Logger::exception($e, 'Gagal memuat dashboard');
-    http_response_code(500);
+    http_status(500);
+    http_header('Content-Type: text/html; charset=UTF-8');
     require CL_APP . '/Views/errors/500.php';
     exit;
 }

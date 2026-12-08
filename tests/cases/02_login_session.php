@@ -113,6 +113,56 @@ return [
         T::assertContains('terlalu banyak', strtolower($blocked['message']));
     },
 
+    'throttling mengunci akun walau penyerang berganti alamat IP' => function (): void {
+        $user = test_create_user();
+        $service = new AuthenticationService();
+
+        for ($i = 0; $i < 5; $i++) {
+            $service->attempt($user['username'], 'SalahTerus#' . $i, '198.51.100.' . (10 + $i));
+        }
+
+        // Password benar, tetapi dari IP lain: tetap diblokir karena batas akun.
+        $blocked = $service->attempt($user['username'], $user['password'], '198.51.100.99');
+
+        T::assertFalse($blocked['ok'], 'Batas per akun harus berlaku lintas IP');
+        T::assertTrue($blocked['locked'] === true);
+        T::assertFalse(Auth::check());
+    },
+
+    'batas per IP tidak memblokir akun lain sebelum ambang IP tercapai' => function (): void {
+        $korban = test_create_user();
+        $lain   = test_create_user();
+        $service = new AuthenticationService();
+
+        // 5 kegagalan untuk akun pertama dari satu IP.
+        for ($i = 0; $i < 5; $i++) {
+            $service->attempt($korban['username'], 'SalahTerus#' . $i, '203.0.113.80');
+        }
+
+        // Akun lain dari IP yang sama masih dapat login (5 < 20).
+        $ok = $service->attempt($lain['username'], $lain['password'], '203.0.113.80');
+
+        T::assertTrue($ok['ok'], 'Ambang per IP belum tercapai, login harus tetap bisa');
+        T::assertFalse($ok['locked'] ?? false);
+    },
+
+    'login berhasil membersihkan catatan gagal akun tersebut' => function (): void {
+        $user = test_create_user();
+        $service = new AuthenticationService();
+
+        for ($i = 0; $i < 3; $i++) {
+            $service->attempt($user['username'], 'SalahTerus#' . $i, '203.0.113.81');
+        }
+
+        $identifier = mb_strtolower($user['username']);
+        T::assertSame(3, \CyberLab\Support\RateLimiter::failures($identifier, 900));
+
+        $ok = $service->attempt($user['username'], $user['password'], '203.0.113.81');
+        T::assertTrue($ok['ok']);
+
+        T::assertSame(0, \CyberLab\Support\RateLimiter::failures($identifier, 900), 'Catatan gagal akun harus dibersihkan');
+    },
+
     'SQL injection pada form login tidak menghasilkan autentikasi' => function (): void {
         $user = test_create_user();
 

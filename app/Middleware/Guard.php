@@ -7,6 +7,7 @@ namespace CyberLab\Middleware;
 use CyberLab\Auth\Auth;
 use CyberLab\Support\Csrf;
 use CyberLab\Support\Flash;
+use CyberLab\Support\HttpException;
 use CyberLab\Support\Logger;
 
 /**
@@ -73,9 +74,17 @@ final class Guard
                 ], 403);
             }
 
+            if (defined('CL_TESTING') && CL_TESTING) {
+                throw new HttpException(403, null, 'forbidden:admin');
+            }
+
+            // Pengguna sudah terautentikasi tetapi tidak berwenang: jawab
+            // 403 Forbidden (bukan redirect, agar status otorisasi jujur).
             http_status(403);
-            Flash::error('Halaman tersebut hanya dapat diakses administrator.');
-            redirect('/');
+            http_header('Content-Type: text/html; charset=UTF-8');
+
+            require CL_APP . '/Views/errors/403.php';
+            exit;
         }
 
         return $user;

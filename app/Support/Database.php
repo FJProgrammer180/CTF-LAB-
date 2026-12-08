@@ -62,9 +62,11 @@ final class Database
                 PDO::ATTR_TIMEOUT            => 5,
             ]);
         } catch (PDOException $e) {
+            // Kredensial tidak pernah dicatat: hanya host/port/nama database.
             Logger::error('Koneksi database gagal', [
-                'dsn'     => sprintf('mysql:host=%s;port=%d;dbname=%s', $host, $port, $name),
-                'user'    => $user,
+                'host'    => $host,
+                'port'    => $port,
+                'dbname'  => $name,
                 'code'    => $e->getCode(),
                 'message' => $e->getMessage(),
             ]);

@@ -46,6 +46,9 @@ error_reporting(E_ALL);
 ini_set('log_errors', '1');
 
 if (PHP_SAPI !== 'cli') {
+    // Header keamanan untuk semua respons HTML/JSON.
+    send_security_headers();
+
     // Di produksi detail error hanya masuk log, tidak pernah ke browser.
     $debug = (bool) Config::get('app.debug', false);
     ini_set('display_errors', $debug ? '1' : '0');
