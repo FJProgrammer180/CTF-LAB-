@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CyberLab\Repositories;
 
 use CyberLab\Support\Database;
+use CyberLab\Support\SqlDialect;
 use PDO;
 
 /**
@@ -45,7 +46,7 @@ class SubmissionRepository
         $stmt = $this->pdo->prepare(
             'INSERT INTO challenge_submissions (user_id, challenge_id, status, attempt_count, hints_used)
              VALUES (:user_id, :challenge_id, :status, 0, 0)
-             ON DUPLICATE KEY UPDATE challenge_id = challenge_id'
+             ' . SqlDialect::insertIgnore(['user_id', 'challenge_id'])
         );
         $stmt->execute([
             ':user_id'      => $userId,

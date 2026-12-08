@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CyberLab\Repositories;
 
 use CyberLab\Support\Database;
+use CyberLab\Support\SqlDialect;
 use PDO;
 
 class SettingsRepository
@@ -36,7 +37,7 @@ class SettingsRepository
         $stmt = $this->pdo->prepare(
             'INSERT INTO user_settings (user_id, theme, language, reduced_motion)
              VALUES (:user_id, :theme, :language, 0)
-             ON DUPLICATE KEY UPDATE user_id = user_id'
+             ' . SqlDialect::insertIgnore(['user_id'])
         );
         $stmt->execute([':user_id' => $userId, ':theme' => 'dark', ':language' => 'id']);
     }

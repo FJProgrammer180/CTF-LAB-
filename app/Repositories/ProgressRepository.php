@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CyberLab\Repositories;
 
 use CyberLab\Support\Database;
+use CyberLab\Support\SqlDialect;
 use PDO;
 
 class ProgressRepository
@@ -39,7 +40,7 @@ class ProgressRepository
         $stmt = $this->pdo->prepare(
             'INSERT INTO user_progress (user_id, total_xp, total_points, current_level, challenges_solved)
              VALUES (:user_id, 0, 0, 1, 0)
-             ON DUPLICATE KEY UPDATE user_id = user_id'
+             ' . SqlDialect::insertIgnore(['user_id'])
         );
         $stmt->execute([':user_id' => $userId]);
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CyberLab\Repositories;
 
 use CyberLab\Support\Database;
+use CyberLab\Support\SqlDialect;
 use PDO;
 
 class AchievementRepository
@@ -50,7 +51,7 @@ class AchievementRepository
         $stmt = $this->pdo->prepare(
             'INSERT INTO user_achievements (user_id, achievement_code)
              VALUES (:user_id, :code)
-             ON DUPLICATE KEY UPDATE achievement_code = achievement_code'
+             ' . SqlDialect::insertIgnore(['user_id', 'achievement_code'])
         );
         $stmt->execute([':user_id' => $userId, ':code' => $code]);
 

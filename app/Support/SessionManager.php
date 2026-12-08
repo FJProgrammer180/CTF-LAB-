@@ -58,6 +58,19 @@ final class SessionManager
             }
         }
 
+        if (self::driver() === 'database') {
+            // Sesi disimpan pada tabel `sessions`. Wajib untuk hosting
+            // serverless (Vercel) dan deployment multi-instance: filesystem
+            // instance tidak persisten dan tidak dibagi antar instance.
+            session_set_save_handler(
+                new DbSessionHandler(
+                    Database::connection(),
+                    max(1800, (int) ($config['absolute_timeout'] ?? 43200))
+                ),
+                true
+            );
+        }
+
         // Bila output sudah terkirim (mis. sebagian body sudah dikirim oleh
         // server, atau suite test mencetak progres lebih dulu) PHP menolak
         // mengubah ini setting sesi. Sesi tetap berjalan, hanya parameter
@@ -223,6 +236,16 @@ final class SessionManager
     public static function name(): string
     {
         return (string) (Config::get('app.session.name', 'cyberlab_session') ?? 'cyberlab_session');
+    }
+
+    /**
+     * Penyimpan sesi: 'file' (default) atau 'database' (serverless/multi-instance).
+     */
+    public static function driver(): string
+    {
+        $driver = strtolower(trim((string) (Env::get('SESSION_DRIVER', 'file') ?? 'file')));
+
+        return in_array($driver, ['database', 'db'], true) ? 'database' : 'file';
     }
 
     /**

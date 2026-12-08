@@ -21,6 +21,7 @@ use CyberLab\Services\RegistrationService;
 use CyberLab\Support\Database;
 use CyberLab\Support\Env;
 use CyberLab\Support\PasswordPolicy;
+use CyberLab\Support\SqlScript;
 
 if (!defined('CL_TESTING')) {
     define('CL_TESTING', true);
@@ -32,19 +33,116 @@ require __DIR__ . '/TestCase.php';
 /**
  * Konfigurasi database test.
  *
+ * Driver mengikuti TEST_DB_DRIVER (default: DB_DRIVER, default: mysql),
+ * sehingga suite yang sama bisa dijalankan di MySQL/MariaDB maupun Postgres.
+ *
  * @return array<string,mixed>
  */
 function test_db_config(): array
 {
+    $driver = strtolower(trim((string) (Env::get('TEST_DB_DRIVER', Env::get('DB_DRIVER', 'mysql')) ?? 'mysql')));
+    $driver = in_array($driver, ['pgsql', 'postgres', 'postgresql'], true) ? 'pgsql' : 'mysql';
+
+    $defaultPort = $driver === 'pgsql' ? 5432 : 3306;
+    $defaultHost = $driver === 'pgsql' ? '127.0.0.1' : '127.0.0.1';
+
     return [
-        'host'     => Env::get('TEST_DB_HOST', Env::get('DB_HOST', '127.0.0.1')) ?? '127.0.0.1',
-        'port'     => (int) (Env::get('TEST_DB_PORT', Env::get('DB_PORT', '3306')) ?? 3306),
+        'driver'   => $driver,
+        'host'     => Env::get('TEST_DB_HOST', Env::get('DB_HOST', $defaultHost)) ?? $defaultHost,
+        'port'     => (int) (Env::get('TEST_DB_PORT', Env::get('DB_PORT', (string) $defaultPort)) ?? $defaultPort),
         'name'     => Env::get('TEST_DB_NAME', 'cyberlab_test') ?? 'cyberlab_test',
         'user'     => Env::get('TEST_DB_USER', Env::get('DB_USER', '')) ?? '',
         'password' => Env::get('TEST_DB_PASSWORD', Env::get('DB_PASSWORD', '')) ?? '',
-        'charset'  => 'utf8mb4',
+        'charset'  => $driver === 'pgsql' ? 'utf8' : 'utf8mb4',
         'socket'   => Env::get('TEST_DB_SOCKET', Env::get('DB_SOCKET')),
+        'sslmode'  => Env::get('TEST_DB_SSLMODE', Env::get('DB_SSLMODE', '')) ?? '',
+        // Schema test sengaja TIDAK mewarisi DB_SCHEMA produksi.
+        'schema'   => Env::get('TEST_DB_SCHEMA', '') ?? '',
     ];
+}
+
+/**
+ * Menjalankan seluruh pernyataan pada berkas skrip SQL.
+ *
+ * Memakai SqlScript::split agar blok dolar (PL/pgSQL) dan string yang memuat
+ * titik koma tidak terpotong.
+ */
+function test_run_script(PDO $pdo, string $relativePath): void
+{
+    $path = CL_ROOT . '/' . ltrim($relativePath, '/');
+    $sql  = @file_get_contents($path);
+
+    if ($sql === false) {
+        throw new RuntimeException($relativePath . ' tidak dapat dibaca.');
+    }
+
+    foreach (SqlScript::split($sql) as $statement) {
+        $pdo->exec($statement);
+    }
+}
+
+/**
+ * Membuat database test + mengimpor skema (MySQL/MariaDB).
+ *
+ * @param array<string,mixed> $config
+ */
+function test_prepare_mysql(array $config, string $name): void
+{
+    $dsn = Database::buildDsn('mysql', array_merge($config, ['name' => '']));
+
+    $root = new PDO($dsn, (string) $config['user'], (string) $config['password'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    ]);
+
+    $root->exec(sprintf(
+        'CREATE DATABASE IF NOT EXISTS `%s` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+        $name
+    ));
+
+    $root->exec(sprintf('USE `%s`', $name));
+
+    // Buang pernyataan CREATE DATABASE / USE dari schema: nama database test
+    // ditentukan suite, bukan oleh berkas skema.
+    $schema = (string) file_get_contents(CL_ROOT . '/database/schema.sql');
+    $schema = (string) preg_replace('/^\s*CREATE\s+DATABASE\b[^;]*;\s*$/mi', '', $schema);
+    $schema = (string) preg_replace('/^\s*USE\s+`?[A-Za-z0-9_]+`?\s*;\s*$/mi', '', $schema);
+
+    foreach (SqlScript::split($schema) as $statement) {
+        $root->exec($statement);
+    }
+}
+
+/**
+ * Membuat database test + mengimpor skema (PostgreSQL).
+ *
+ * @param array<string,mixed> $config
+ */
+function test_prepare_pgsql(array $config, string $name): void
+{
+    $adminDsn = Database::buildDsn('pgsql', array_merge($config, ['name' => 'postgres']));
+
+    $admin = new PDO($adminDsn, (string) $config['user'], (string) $config['password'], Database::attributes('pgsql'));
+
+    $exists = $admin->prepare('SELECT 1 FROM pg_database WHERE datname = :name');
+    $exists->execute([':name' => $name]);
+
+    if ($exists->fetchColumn() === false) {
+        // Nama sudah divalidasi ^[A-Za-z0-9_]+$ sehingga aman diinterpolasi.
+        $admin->exec('CREATE DATABASE "' . $name . '"');
+    }
+
+    $admin = null;
+
+    $pdo = new PDO(
+        Database::buildDsn('pgsql', array_merge($config, ['name' => $name])),
+        (string) $config['user'],
+        (string) $config['password'],
+        Database::attributes('pgsql')
+    );
+
+    // Trigger updated_at memakai fungsi yang sama; DROP TRIGGER IF EXISTS
+    // membuat impor ulang tetap aman.
+    test_run_script($pdo, 'database/schema.pgsql.sql');
 }
 
 /**
@@ -59,52 +157,10 @@ function test_prepare_database(): void
         throw new RuntimeException('Nama database test tidak valid: ' . $name);
     }
 
-    $dsn = $config['socket']
-        ? sprintf('mysql:unix_socket=%s;charset=utf8mb4', (string) $config['socket'])
-        : sprintf('mysql:host=%s;port=%d;charset=utf8mb4', (string) $config['host'], (int) $config['port']);
-
-    $root = new PDO($dsn, (string) $config['user'], (string) $config['password'], [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    ]);
-
-    $root->exec(sprintf(
-        'CREATE DATABASE IF NOT EXISTS `%s` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
-        $name
-    ));
-
-    $root->exec(sprintf('USE `%s`', $name));
-
-    $schema = file_get_contents(CL_ROOT . '/database/schema.sql');
-
-    if ($schema === false) {
-        throw new RuntimeException('database/schema.sql tidak dapat dibaca.');
-    }
-
-    // Buang komentar baris dan pernyataan yang tidak relevan untuk database test
-    // (CREATE DATABASE / USE), karena nama database ditentukan oleh test suite.
-    $lines = [];
-
-    foreach (explode("\n", $schema) as $line) {
-        $trimmed = ltrim($line);
-
-        if (str_starts_with($trimmed, '--') || $trimmed === '') {
-            continue;
-        }
-
-        $lines[] = $line;
-    }
-
-    $sql = implode("\n", $lines);
-    $sql = (string) preg_replace('/^\s*CREATE\s+DATABASE\b[^;]*;/mi', '', $sql);
-    $sql = (string) preg_replace('/^\s*USE\s+`?[A-Za-z0-9_]+`?\s*;/mi', '', $sql);
-
-    $statements = array_filter(array_map('trim', explode(';', $sql)));
-
-    foreach ($statements as $statement) {
-        if ($statement === '') {
-            continue;
-        }
-        $root->exec($statement);
+    if ($config['driver'] === 'pgsql') {
+        test_prepare_pgsql($config, $name);
+    } else {
+        test_prepare_mysql($config, $name);
     }
 
     Database::override($config);
@@ -137,12 +193,18 @@ function test_reset(): void
         'users',
     ];
 
-    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-    foreach ($tables as $table) {
-        $pdo->exec('DELETE FROM `' . $table . '`');
-        $pdo->exec('ALTER TABLE `' . $table . '` AUTO_INCREMENT = 1');
+    if (Database::driver() === 'pgsql') {
+        // RESTART IDENTITY mengembalikan sequence ke 1 (padanan AUTO_INCREMENT = 1).
+        $pdo->exec('TRUNCATE TABLE ' . implode(', ', $tables) . ', sessions RESTART IDENTITY CASCADE');
+    } else {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+        foreach ($tables as $table) {
+            $pdo->exec('DELETE FROM `' . $table . '`');
+            $pdo->exec('ALTER TABLE `' . $table . '` AUTO_INCREMENT = 1');
+        }
+        $pdo->exec('DELETE FROM `sessions`');
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     }
-    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 
     ChallengeCatalog::resetTesting();
 

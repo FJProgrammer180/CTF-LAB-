@@ -2,7 +2,8 @@
 
 CyberLab adalah *cybersecurity & CTF workstation* bergaya terminal dengan 12 challenge
 (crypto, web, forensics, reverse engineering, misc), dashboard progres, panel admin,
-dan sekarang **backend PHP 8.2+ + MySQL/MariaDB yang sungguhan**.
+dan sekarang **backend PHP 8.2+ + database nyata** — MySQL/MariaDB (default) maupun
+**PostgreSQL/Supabase** (lihat [bagian 15](#15-deploy-ke-supabase--vercel)).
 
 Semua angka pada dashboard (XP, poin, level, challenge selesai, achievement) diambil dari
 query database. Tidak ada data palsu, tidak ada login tiruan, tidak ada `localStorage`
@@ -71,8 +72,9 @@ CyberLab (dark theme, aksen neon, grid, glider tab).
 
 ## 3. Kebutuhan
 
-- **PHP 8.2+** dengan ekstensi `pdo_mysql`, `mbstring`, `openssl`, `json`, `session`
-- **MySQL 8.0+** atau **MariaDB 10.4+**
+- **PHP 8.2+** dengan ekstensi `pdo_mysql` **atau** `pdo_pgsql`, plus `mbstring`,
+  `openssl`, `json`, `session`
+- **MySQL 8.0+** / **MariaDB 10.4+** (default) **atau** **PostgreSQL 14+** (Supabase, Neon, RDS)
 - Web server: Apache/nginx + PHP-FPM (produksi) atau `php -S` (pengembangan)
 
 Cek versi:
@@ -98,7 +100,7 @@ sudo apt install php php-cli php-mysql php-mbstring php-xml mysql-server
 
 1. Buka phpMyAdmin → tab **SQL**.
 2. Salin seluruh isi `database/schema.sql`, klik **Go**.
-3. Skrip membuat database `cyberlab_db` beserta 10 tabel.
+3. Skrip membuat database `cyberlab_db` beserta 11 tabel.
 
 Atau lewat tab **Import** → pilih `database/schema.sql` → **Go**.
 
@@ -112,11 +114,11 @@ mysql -u root -p < database/schema.sql
 mysql -u root -p -e "SHOW TABLES FROM cyberlab_db;"
 ```
 
-Keluaran yang diharapkan (10 tabel):
+Keluaran yang diharapkan (11 tabel):
 
 ```
 activity_events  challenge_submissions  local_progress_imports  login_attempts
-schema_migrations  user_achievements  user_profiles  user_progress
+schema_migrations  sessions  user_achievements  user_profiles  user_progress
 user_settings  users
 ```
 
@@ -147,6 +149,51 @@ Berkas migrasi dihasilkan otomatis dari `schema.sql`:
 php bin/build-migration.php
 ```
 
+### 4.5 PostgreSQL / Supabase
+
+Skema PostgreSQL setara dengan versi MySQL (11 tabel, unique key yang sama, FK
+`ON DELETE CASCADE`, kolom `updated_at` otomatis lewat trigger):
+
+```bash
+# Postgres lokal maupun Supabase: impor skema (tanpa CREATE DATABASE/USE)
+psql "$DATABASE_URL" -f database/schema.pgsql.sql
+```
+
+Bila tabel diletakkan di schema khusus (mis. berbagi satu proyek Supabase):
+
+```sql
+CREATE SCHEMA IF NOT EXISTS cyberlab;
+SET search_path TO cyberlab, public;
+-- lalu jalankan isi database/schema.pgsql.sql
+```
+
+Arahkan aplikasi lewat `.env`:
+
+```dotenv
+DB_DRIVER=pgsql
+DB_HOST=db.<project-ref>.supabase.co
+DB_PORT=5432
+DB_NAME=postgres
+DB_USER=postgres
+DB_PASSWORD=GANTI_PASSWORD_KUAT
+DB_SSLMODE=require
+DB_SCHEMA=cyberlab          # kosongkan bila memakai schema public
+```
+
+Verifikasi:
+
+```sql
+SELECT table_name FROM information_schema.tables
+WHERE table_schema = 'cyberlab' ORDER BY 1;  -- 11 baris
+```
+
+Berkas migrasi Postgres (`database/migrations/001_initial_schema.pgsql.sql`)
+dihasilkan otomatis bersama versi MySQL:
+
+```bash
+php bin/build-migration.php   # menulis kedua berkas migrasi
+```
+
 ---
 
 ## 5. Konfigurasi environment
@@ -164,13 +211,17 @@ APP_DEBUG=false
 APP_URL=https://lab.contoh.id
 APP_TIMEZONE=Asia/Jakarta
 
+DB_DRIVER=mysql                 # mysql (default) atau pgsql (Supabase/Neon)
 DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_NAME=cyberlab_db
 DB_USER=cyberlab
 DB_PASSWORD=GANTI_PASSWORD_KUAT
 DB_CHARSET=utf8mb4
+# DB_SSLMODE=require            # khusus Postgres/Supabase
+# DB_SCHEMA=cyberlab            # khusus Postgres, bila tabel bukan di public
 
+SESSION_DRIVER=file             # database untuk serverless/multi-instance
 SESSION_SECURE_COOKIE=true      # wajib true bila memakai HTTPS
 SESSION_NAME=cyberlab_session
 SESSION_IDLE_TIMEOUT=7200
@@ -355,7 +406,24 @@ CREATE DATABASE IF NOT EXISTS cyberlab_test CHARACTER SET utf8mb4 COLLATE utf8mb
 GRANT ALL PRIVILEGES ON cyberlab_test.* TO 'cyberlab'@'localhost';
 ```
 
-Cakupan test (82 test, 503 assertion):
+Untuk menjalankan suite yang sama di PostgreSQL:
+
+```bash
+export TEST_DB_DRIVER=pgsql
+export TEST_DB_HOST=127.0.0.1
+export TEST_DB_PORT=5432
+export TEST_DB_NAME=cyberlab_test
+export TEST_DB_USER=postgres
+export TEST_DB_PASSWORD=GANTI_PASSWORD_KUAT
+
+php tests/run.php
+```
+
+User database butuh hak `CREATE DATABASE`; skema Postgres
+(`database/schema.pgsql.sql`) diimpor otomatis ke database test, dan tiap test
+mengosongkan tabel dengan `TRUNCATE ... RESTART IDENTITY CASCADE`.
+
+Cakupan test (92 test, 744 assertion):
 
 | Grup | Isi |
 | --- | --- |
@@ -368,6 +436,7 @@ Cakupan test (82 test, 503 assertion):
 | `07_bootstrap_tools` | pembuatan admin (lengkap + audit log), penolakan inisialisasi ulang, kebijakan password pada `--force`, promote, penjagaan CLI, sinkronisasi migrasi dengan `schema.sql` |
 | `08_hardening` | header keamanan (nosniff, frame options, CSP tanpa `unsafe-inline` untuk skrip), halaman error 403/404/500, aturan `.htaccess`, bootstrap JSON island (bukan skrip inline), `robots.txt`, aset tanpa sumber daya eksternal |
 | `09_levels_achievements` | kurva level `100*(L-1)^2` + batas level 30, achievement bertingkat (triage, crypto_initiate, level_five) tanpa duplikasi, agregasi dashboard per kategori, penolakan data poin/XP/status dari klien |
+| `10_postgres_sessions` | dialek upsert (`ON DUPLICATE KEY` vs `ON CONFLICT DO NOTHING`), fragmen jendela waktu & lockout, DSN Postgres + `sslmode`/`DB_SCHEMA`, pemecah skrip SQL (string/komentar/blok dolar), keutuhan & sinkronisasi skema Postgres, kesepadanan tabel dengan skema MySQL, sesi berbasis database (tulis/baca/hapus/kedaluwarsa/gc), pemilihan `SESSION_DRIVER`, struktur `vercel.json` |
 
 ---
 
@@ -474,9 +543,11 @@ PHP 8.3 via runtime WebAssembly, koneksi PDO TCP nyata ke server database):
 
 | Yang diverifikasi | Hasil |
 | --- | --- |
-| `database/schema.sql` diimpor ke database kosong | ✅ 10 tabel dibuat |
-| `database/migrations/001_initial_schema.sql` diimpor ke database lain | ✅ 10 tabel, tanpa `CREATE DATABASE`/`USE` |
-| `php tests/run.php` (terhadap MariaDB nyata) | ✅ **82 test lulus, 0 gagal, 503 assertion** |
+| `database/schema.sql` diimpor ke database kosong | ✅ 11 tabel dibuat |
+| `database/migrations/001_initial_schema.sql` diimpor ke database lain | ✅ 11 tabel, tanpa `CREATE DATABASE`/`USE` |
+| `database/schema.pgsql.sql` diimpor ke **PostgreSQL 16 sungguhan** (pgserver), schema `cyberlab` | ✅ 11 tabel, 5 trigger `updated_at`, 29 index |
+| Seluruh SQL hasil porting dijalankan ulang di PostgreSQL 16 | ✅ **19/19 pemeriksaan**: upsert idempoten (`rowCount` 1 → 0), `serial` + `LASTVAL()`, trigger `updated_at`, CHECK `role`/`status`, jendela waktu + sisa lockout, pembersihan riwayat 2 hari, sesi + `gc`, agregasi `COALESCE` |
+| `php tests/run.php` (terhadap MariaDB nyata) | ✅ **92 test lulus, 0 gagal, 744 assertion** |
 | Registrasi lewat HTTP | ✅ 302 → `/login.php`, baris `users`/`user_profiles`/`user_progress`/`user_settings` terisi |
 | Registrasi tidak valid lewat HTTP | ✅ pesan error tampil, username/email dipertahankan, password tidak pernah dipantulkan |
 | Login salah lewat HTTP | ✅ pesan generik + username dipertahankan, tanpa bocoran akun |
@@ -492,7 +563,9 @@ PHP 8.3 via runtime WebAssembly, koneksi PDO TCP nyata ke server database):
 | Ganti password | ✅ password lama salah ditolak; sukses → sesi berakhir; password baru berlaku, password lama gagal |
 | Update profil (nama, bio, avatar, tema, bahasa, reduced motion) | ✅ tersimpan di `user_profiles` + `user_settings` |
 | Halaman 404 / `robots.txt` | ✅ HTTP 404 + halaman aplikasi; `Disallow: /` |
-| Lint sintaks seluruh berkas PHP (81 berkas) | ✅ 0 error |
+| Skema yang sama dipasang di **Supabase** (proyek `nexora-portfolio`, schema `cyberlab`) | ✅ 11 tabel, 5 trigger, 29 index, migrasi `001_initial_schema`; `ON CONFLICT ... DO NOTHING` (menyisipkan 1 → 0 baris) dan trigger `updated_at` dibuktikan dengan query sungguhan |
+| Akun admin awal di Supabase (password acak, bukan default) | ✅ baris `users` (role admin) + `user_profiles` + `user_progress` + `user_settings` |
+| Lint sintaks seluruh berkas PHP (85 berkas) | ✅ 0 error |
 | Sintaks JavaScript (`node --check`) | ✅ `app.js` dan `terminal.js` valid |
 
 **Yang tidak dapat dijalankan di sandbox ini** (dan karena itu tidak diklaim):
@@ -510,9 +583,58 @@ PHP 8.3 via runtime WebAssembly, koneksi PDO TCP nyata ke server database):
 - Pengujian pada MySQL 8.0 Oracle: lingkungan sandbox memakai MariaDB 10.11. Skema hanya
   memakai fitur yang kompatibel dengan MySQL 8 (`InnoDB`, `utf8mb4_unicode_ci`,
   `DATETIME`, `ENUM`, FK `CASCADE`).
+- **PHP ↔ PostgreSQL belum dijalankan end-to-end.** Runtime PHP di sandbox (WebAssembly)
+  hanya punya `pdo_mysql` dan `pdo_sqlite`, tanpa `pdo_pgsql`, dan tidak ada binary PHP CLI
+  berkas `pdo_pgsql`. Yang diverifikasi: (a) kontrak dialek/DSN/atribut lewat test PHP,
+  (b) eksekusi SQL hasil porting di PostgreSQL 16 lokal **dan** di Supabase. Query yang
+  memakai PDO khusus Postgres (mis. `lastInsertId()`/`LASTVAL()`) terbukti pada level
+  database, bukan lewat driver PHP.
+- **Deployment Vercel belum dijalankan.** `vercel.json` disediakan (runtime PHP komunitas)
+  dan strukturnya diuji, tetapi belum di-deploy/di-smoke-test, karena Vercel tidak
+  menyediakan runtime PHP resmi dan kredensial database produksi tidak tersedia di sandbox.
 
 ---
 
-## 15. Lisensi
+## 15. Deploy ke Supabase & Vercel
+
+Panduan lengkap: **[docs/DEPLOY.md](docs/DEPLOY.md)**. Ringkasnya:
+
+1. **Database (Supabase)** — impor `database/schema.pgsql.sql` ke schema tujuan
+   (`psql "$DATABASE_URL" -f database/schema.pgsql.sql`, atau buat schema `cyberlab`
+   lebih dulu).
+2. **Environment** — isi variabel berikut di Vercel (Settings → Environment Variables):
+
+   | Variabel | Nilai |
+   | --- | --- |
+   | `APP_ENV` | `production` |
+   | `APP_DEBUG` | `false` |
+   | `APP_URL` | `https://<nama-proyek>.vercel.app` |
+   | `DB_DRIVER` | `pgsql` |
+   | `DB_HOST` | `db.<project-ref>.supabase.co` (atau host pooler `aws-0-<region>.pooler.supabase.com`) |
+   | `DB_PORT` | `5432` (langsung) atau `6543` (pooler) |
+   | `DB_NAME` | `postgres` |
+   | `DB_USER` | `postgres` (langsung) atau `postgres.<project-ref>` (pooler) |
+   | `DB_PASSWORD` | password database proyek Supabase |
+   | `DB_SSLMODE` | `require` |
+   | `DB_SCHEMA` | `cyberlab` (kosongkan bila memakai `public`) |
+   | `SESSION_DRIVER` | `database` — **wajib** di Vercel, filesystem tidak persisten |
+   | `SESSION_SECURE_COOKIE` | `true` |
+   | `LOG_PATH` | `/tmp/cyberlab.log` (satu-satunya direktori writable) |
+
+3. **Vercel** — import repositori, framework *Other*, lalu deploy.
+   `vercel.json` sudah memetakan `public/*.php` (termasuk `admin/` dan `api/`) ke
+   runtime PHP komunitas `vercel-php` dan menyalin `app/`, `config/`, `database/`
+   ke dalam function.
+
+> ⚠️ **Batas kejujuran.** Vercel **tidak** menyediakan runtime PHP resmi; konfigurasi ini
+> memakai runtime komunitas (`vercel-php@0.7.2`). Repositori ini sudah menyiapkan
+> konfigurasinya dan menguji strukturnya lewat test suite, tetapi **belum pernah
+> di-deploy atau di-smoke-test** dari lingkungan ini. Untuk produksi yang serius,
+> hosting PHP-FPM + PostgreSQL (Railway, Render, Fly.io, atau VPS) lebih dapat diprediksi —
+> aplikasi ini tidak bergantung pada Vercel sama sekali.
+
+---
+
+## 16. Lisensi
 
 Lihat berkas [LICENSE](LICENSE).

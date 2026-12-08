@@ -1,5 +1,5 @@
 -- ============================================================================
--- CyberLab V4 — migrasi 001: skema awal
+-- CyberLab V4 — migrasi 001: skema awal (MySQL/MariaDB)
 -- ============================================================================
 -- BERKAS INI DIHASILKAN OTOMATIS dari database/schema.sql
 -- Jangan sunting manual. Regenerasi dengan: php bin/build-migration.php
@@ -197,6 +197,21 @@ CREATE TABLE IF NOT EXISTS `activity_events` (
     CONSTRAINT `fk_activity_user`
         FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
         ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- Tabel pendukung: sessions (SESSION_DRIVER=database)
+-- Diperlukan pada hosting serverless/multi-instance: filesystem tidak
+-- persisten dan tidak dibagi antar instance.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `sessions` (
+    `id`            VARCHAR(128) NOT NULL,
+    `user_id`       INT UNSIGNED NULL DEFAULT NULL,
+    `payload`       MEDIUMTEXT   NOT NULL,
+    `last_activity` INT UNSIGNED NOT NULL DEFAULT 0,
+    `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_sessions_activity` (`last_activity`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------

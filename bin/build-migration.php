@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 /**
- * Membuat database/migrations/001_initial_schema.sql dari database/schema.sql.
+ * Membuat berkas migrasi dari berkas skema:
+ *   database/schema.sql       -> database/migrations/001_initial_schema.sql
+ *   database/schema.pgsql.sql -> database/migrations/001_initial_schema.pgsql.sql
  *
  * Penggunaan: php bin/build-migration.php
  */
@@ -17,30 +19,33 @@ if (PHP_SAPI !== 'cli') {
 
 require dirname(__DIR__) . '/app/bootstrap.php';
 
-$root   = dirname(__DIR__);
-$source = $root . '/database/schema.sql';
-$target = $root . '/' . SchemaTool::MIGRATION_PATH;
+$root = dirname(__DIR__);
 
-$schema = @file_get_contents($source);
+foreach (['mysql', 'pgsql'] as $driver) {
+    $sourcePath = $root . '/' . SchemaTool::schemaPath($driver);
+    $targetPath = $root . '/' . SchemaTool::migrationPath($driver);
 
-if ($schema === false) {
-    fwrite(STDERR, "Tidak dapat membaca database/schema.sql\n");
-    exit(1);
+    $schema = @file_get_contents($sourcePath);
+
+    if ($schema === false) {
+        fwrite(STDERR, 'Tidak dapat membaca ' . SchemaTool::schemaPath($driver) . "\n");
+        exit(1);
+    }
+
+    $content   = SchemaTool::migrationFromSchema($schema, $driver);
+    $directory = dirname($targetPath);
+
+    if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
+        fwrite(STDERR, 'Tidak dapat membuat folder ' . $directory . "\n");
+        exit(1);
+    }
+
+    if (@file_put_contents($targetPath, $content) === false) {
+        fwrite(STDERR, 'Tidak dapat menulis ' . $targetPath . "\n");
+        exit(1);
+    }
+
+    fwrite(STDOUT, '✓ Migrasi dibuat: ' . SchemaTool::migrationPath($driver) . ' (' . strlen($content) . " byte)\n");
 }
 
-$content = SchemaTool::migrationFromSchema($schema);
-
-$directory = dirname($target);
-
-if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
-    fwrite(STDERR, "Tidak dapat membuat folder " . $directory . "\n");
-    exit(1);
-}
-
-if (@file_put_contents($target, $content) === false) {
-    fwrite(STDERR, "Tidak dapat menulis " . $target . "\n");
-    exit(1);
-}
-
-fwrite(STDOUT, "✓ Migrasi dibuat: " . SchemaTool::MIGRATION_PATH . ' (' . strlen($content) . " byte)\n");
 exit(0);

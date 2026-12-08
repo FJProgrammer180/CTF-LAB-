@@ -37,7 +37,7 @@ final class RateLimiter
 
         // Bersihkan riwayat lama sesekali (murah, tidak tiap request).
         if (random_int(1, 50) === 1) {
-            $pdo->exec('DELETE FROM login_attempts WHERE attempted_at < (NOW() - INTERVAL 2 DAY)');
+            $pdo->exec(SqlDialect::cleanupAttemptsQuery());
         }
     }
 
@@ -156,7 +156,7 @@ final class RateLimiter
             'SELECT COUNT(*) FROM login_attempts
              WHERE action = :action
                AND successful = 0
-               AND attempted_at >= (NOW() - INTERVAL :window SECOND)
+               AND attempted_at >= ' . SqlDialect::nowMinusSeconds(':window') . '
                AND ' . $column . ' = :value'
         );
 
@@ -178,18 +178,9 @@ final class RateLimiter
 
         $pdo = Database::connection();
 
-        $stmt = $pdo->prepare(
-            'SELECT TIMESTAMPDIFF(
-                        SECOND,
-                        NOW(),
-                        MAX(attempted_at) + INTERVAL :lockout SECOND
-                    )
-             FROM login_attempts
-             WHERE action = :action
-               AND successful = 0
-               AND attempted_at >= (NOW() - INTERVAL :window SECOND)
-               AND ' . $column . ' = :value'
-        );
+        // Dialek waktu (TIMESTAMPDIFF vs EXTRACT(EPOCH ...)) dipisahkan
+        // di SqlDialect agar perhitungan sisa lockout tetap di sisi database.
+        $stmt = $pdo->prepare(SqlDialect::lockoutRemainingQuery($column));
 
         $stmt->bindValue(':lockout', max(1, $lockoutSeconds), PDO::PARAM_INT);
         $stmt->bindValue(':action', $action);
