@@ -1,0 +1,61 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "builds": [
+    {
+      "src": "public/*.php",
+      "use": "vercel-php@0.7.2",
+      "config": {
+        "includeFiles": [
+          "app/**",
+          "config/**",
+          "database/**",
+          "app/Data/**"
+        ]
+      }
+    },
+    {
+      "src": "public/admin/*.php",
+      "use": "vercel-php@0.7.2",
+      "config": {
+        "includeFiles": [
+          "app/**",
+          "config/**",
+          "database/**"
+        ]
+      }
+    },
+    {
+      "src": "public/api/*.php",
+      "use": "vercel-php@0.7.2",
+      "config": {
+        "includeFiles": [
+          "app/**",
+          "config/**",
+          "database/**"
+        ]
+      }
+    },
+    {
+      "src": "public/assets/**",
+      "use": "@vercel/static"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/assets/(.*)",
+      "dest": "/public/assets/$1"
+    },
+    {
+      "src": "/robots.txt",
+      "dest": "/public/robots.txt"
+    },
+    {
+      "src": "/",
+      "dest": "/public/index.php"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/public/$1"
+    }
+  ]
+}
