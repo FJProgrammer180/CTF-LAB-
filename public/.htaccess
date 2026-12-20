@@ -1,0 +1,40 @@
+# ============================================================================
+# CyberLab — konfigurasi Apache untuk document root public/
+# ============================================================================
+
+Options -Indexes -MultiViews
+
+DirectoryIndex index.php
+
+# Halaman error ditangani aplikasi (bukan halaman default Apache).
+ErrorDocument 403 /404.php
+ErrorDocument 404 /404.php
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Jangan pernah menyajikan berkas tersembunyi (.env, .git, dsb).
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# Hanya metode yang dipakai aplikasi.
+<LimitExcept GET POST HEAD>
+    Require all denied
+</LimitExcept>
+
+# Blokir akses langsung ke berkas non-publik yang mungkin tersalin.
+<FilesMatch "\.(sql|log|md|ini|sh|bak|env|yml|yaml)$">
+    Require all denied
+</FilesMatch>
+
+# Cache aset statis (nama berkas diberi versi lewat ?v=).
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+    ExpiresByType image/svg+xml "access plus 30 days"
+</IfModule>
